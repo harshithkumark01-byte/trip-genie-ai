@@ -1,5 +1,8 @@
 # Trip Genie AI — Intelligent Personalized Travel Planner
 
+**Live App:** [https://trip-genie-ai-frontend.onrender.com](https://trip-genie-ai-frontend.onrender.com)  
+**Backend API:** [https://trip-genie-ai-backend.onrender.com/api/health](https://trip-genie-ai-backend.onrender.com/api/health)
+
 Trip Genie AI is a full-stack AI Travel Planner built with **React + TypeScript + Tailwind CSS**, **Python FastAPI**, **Supabase Auth & PostgreSQL**, **Google Gemini & OpenAI APIs**, and **Google Maps (with automatic Leaflet / OpenStreetMap fallback)**.
 
 ## Features
