@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
 
-# Replace with your deployed domain once live:
-# Sitemap: https://your-domain.com/sitemap.xml
+Sitemap: https://trip-genie-ai-frontend.onrender.com/sitemap.xml
