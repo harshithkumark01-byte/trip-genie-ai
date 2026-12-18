@@ -4,8 +4,11 @@ import {
   Building2,
   CheckCircle2,
   ExternalLink,
+  Globe,
   Home,
+  Mail,
   MapPin,
+  Phone,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -214,6 +217,66 @@ export function StaysShowcase({
                     Also consider: {stay.example_stays.slice(1).join(', ')}
                   </div>
                 )}
+
+                {/* Contact & Booking Details */}
+                <div className="mt-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="font-bold text-slate-800 dark:text-slate-200">
+                    Contact & Booking Details
+                  </div>
+                  <div className="mt-1.5 space-y-1">
+                    {stay.contact_phone && (
+                      <a
+                        href={`tel:${stay.contact_phone.replace(/[^+\d]/g, '')}`}
+                        className="flex items-center gap-1.5 font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                      >
+                        <Phone className="h-3.5 w-3.5 shrink-0" />
+                        <span>{stay.contact_phone}</span>
+                      </a>
+                    )}
+                    {stay.contact_email && (
+                      <a
+                        href={`mailto:${stay.contact_email}`}
+                        className="flex items-center gap-1.5 truncate font-medium text-slate-700 hover:underline dark:text-slate-300"
+                      >
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">{stay.contact_email}</span>
+                      </a>
+                    )}
+                    {stay.website_url && (
+                      <a
+                        href={
+                          stay.website_url.startsWith('http')
+                            ? stay.website_url
+                            : `https://${stay.website_url}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 truncate font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        <Globe className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Official Website ↗</span>
+                      </a>
+                    )}
+                    {!stay.contact_phone && !stay.contact_email && !stay.website_url && (
+                      <a
+                        href={`https://www.google.com/search?q=${encodeURIComponent(
+                          `${name} ${stay.neighborhood} ${destination} contact phone booking`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                      >
+                        <Phone className="h-3.5 w-3.5 shrink-0" />
+                        Find Live Phone & Direct Booking ↗
+                      </a>
+                    )}
+                  </div>
+                  {stay.booking_note && (
+                    <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                      {stay.booking_note}
+                    </p>
+                  )}
+                </div>
 
                 <div className="mt-auto pt-4">
                   <div className="flex items-baseline justify-between rounded-2xl bg-slate-50 px-3.5 py-2.5 dark:bg-slate-800/60">

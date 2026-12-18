@@ -336,6 +336,79 @@ async def search_nearby_places(
     )
 
 
+async def enrich_stay_contacts(itinerary: GeneratedItinerary) -> GeneratedItinerary:
+    """Enrich accommodation suggestions with real contact phone/email/website from OpenStreetMap when available."""
+    if not itinerary.accommodation_suggestions:
+        return itinerary
+
+    lat = itinerary.destination_coordinates.latitude
+    lng = itinerary.destination_coordinates.longitude
+    if lat == 0 and lng == 0:
+        return itinerary
+
+    query = f"""
+    [out:json][timeout:6];
+    (
+      node["tourism"~"hotel|guest_house|hostel|apartment|chalet|resort"](around:12000,{lat},{lng});
+      way["tourism"~"hotel|guest_house|hostel|apartment|chalet|resort"](around:12000,{lat},{lng});
+    );
+    out center 40;
+    """
+    osm_stays: list[dict[str, str]] = []
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                "https://overpass-api.de/api/interpreter",
+                data={"data": query},
+                headers=HEADERS,
+            )
+            if resp.status_code == 200:
+                for el in resp.json().get("elements", []):
+                    tags = el.get("tags", {})
+                    name = (tags.get("name") or "").strip()
+                    phone = (tags.get("contact:phone") or tags.get("phone") or "").strip()
+                    email = (tags.get("contact:email") or tags.get("email") or "").strip()
+                    website = (tags.get("contact:website") or tags.get("website") or "").strip()
+                    if name and (phone or email or website):
+                        osm_stays.append(
+                            {
+                                "name": name.lower(),
+                                "phone": phone,
+                                "email": email,
+                                "website": website,
+                            }
+                        )
+    except Exception:
+        pass
+
+    for stay in itinerary.accommodation_suggestions:
+        target = (stay.stay_name or "").lower().strip()
+        if target and osm_stays:
+            target_tokens = {w for w in target.split() if len(w) > 3}
+            best = None
+            for cand in osm_stays:
+                if target in cand["name"] or cand["name"] in target:
+                    best = cand
+                    break
+                if target_tokens and any(tok in cand["name"] for tok in target_tokens):
+                    best = cand
+                    break
+            if best:
+                if not stay.contact_phone and best["phone"]:
+                    stay.contact_phone = best["phone"]
+                if not stay.contact_email and best["email"]:
+                    stay.contact_email = best["email"]
+                if not stay.website_url and best["website"]:
+                    stay.website_url = best["website"]
+
+        if not stay.booking_note:
+            stay.booking_note = (
+                "Standard check-in ~12:00 PM–2:00 PM; verify direct host/front-desk availability via Google or official listing."
+            )
+
+    return itinerary
+
+
 def compute_trip_health(itinerary: GeneratedItinerary) -> TripHealthReport:
     """Audit an itinerary for unrealistic pacing, long zig-zags, missing meals, or budget mismatches."""
     warnings: list[TripHealthWarning] = []

@@ -125,6 +125,10 @@ class AccommodationSuggestion(BaseModel):
     latitude: float = Field(default=0.0)
     longitude: float = Field(default=0.0)
     image_url: str = Field(default="")
+    contact_phone: str = Field(default="", description="Official reception or host phone number if known, else empty string")
+    contact_email: str = Field(default="", description="Official booking email if known, else empty string")
+    website_url: str = Field(default="", description="Official property website if known, else empty string")
+    booking_note: str = Field(default="", description="Check-in hours, direct booking tip, or front-desk contact guidance")
 
 
 class LocalDish(BaseModel):

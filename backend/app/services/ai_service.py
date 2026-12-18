@@ -40,6 +40,7 @@ from app.schemas import (
 from app.services.intelligence_service import (
     compute_carbon_footprint,
     compute_trip_health,
+    enrich_stay_contacts,
     fetch_weather_risk,
     geocode_place,
 )
@@ -315,7 +316,7 @@ STRICT QUALITY & DATA REQUIREMENTS:
      * 2 **Boutique & Scenic View Hotels / Resorts** (`stay_type`: `"Boutique Stay"` or `"Hotel Room"`, highlighting mountain/lake/city/sea views and rooms)
      * 2 **Smart Budget Hotels / Guesthouses** (`stay_type`: `"Hotel Room"` or `"Hostel / Guesthouse"`)
    - Cover Budget, Mid-Range, and Luxury tiers.
-   - For EVERY stay include: specific realistic `stay_name`, exact `neighborhood`, rich `description` (mention room type, bed setup, balcony/view, and comfort), 4-5 `amenities` (e.g., "Scenic View Balcony", "Complimentary Breakfast", "High-Speed Wi-Fi", "Free Parking"), realistic `estimated_nightly_rate` and `total_stay_cost` for {max(1, req.duration_days - 1)} night(s) in {req.currency}, `rating` (4.2-4.9), and accurate `latitude`/`longitude` inside {req.destination} (never 0,0). Leave `image_url` as "".
+   - For EVERY stay include: specific realistic `stay_name`, exact `neighborhood`, rich `description` (mention room type, bed setup, balcony/view, and comfort), 4-5 `amenities` (e.g., "Scenic View Balcony", "Complimentary Breakfast", "High-Speed Wi-Fi", "Free Parking"), realistic `estimated_nightly_rate` and `total_stay_cost` for {max(1, req.duration_days - 1)} night(s) in {req.currency}, `rating` (4.2-4.9), accurate `latitude`/`longitude` inside {req.destination} (never 0,0), and `booking_note` (check-in/check-out times and direct booking guidance). For `contact_phone`, `contact_email`, and `website_url`, ONLY fill real publicly known official hotel/property contacts—otherwise leave them as "" (never fabricate fake phone numbers). Leave `image_url` as "".
 7. FOOD, LANGUAGE & PACKING:
    - Populate 4-5 `local_dishes` famous in {req.destination} with `dietary_tag`, `where_to_try`, and `approx_cost` in {req.currency}.
    - Populate `destination_language` and 5-6 `essential_phrases` (useful local phrases with pronunciation).
@@ -417,6 +418,11 @@ async def _enrich_live_risk(itinerary: GeneratedItinerary) -> GeneratedItinerary
         itinerary.risk_advisory = weather.risk_advisory
         if not itinerary.weather_summary:
             itinerary.weather_summary = weather.weather_summary
+    except Exception:
+        pass
+
+    try:
+        itinerary = await enrich_stay_contacts(itinerary)
     except Exception:
         pass
     return itinerary

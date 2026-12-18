@@ -107,6 +107,10 @@ export interface AccommodationSuggestion {
   latitude?: number;
   longitude?: number;
   image_url?: string;
+  contact_phone?: string;
+  contact_email?: string;
+  website_url?: string;
+  booking_note?: string;
 }
 
 export interface LocalDish {

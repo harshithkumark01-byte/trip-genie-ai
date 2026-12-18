@@ -37,6 +37,7 @@ from app.services.ai_service import (
     simulate_what_if,
     translate_phrase,
 )
+from app.services.intelligence_service import enrich_stay_contacts
 from app.services.media_service import enrich_itinerary_images, fetch_destination_image
 from app.services.supabase_service import (
     AuthenticatedUser,
@@ -277,6 +278,7 @@ async def refine_saved_trip(
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
     updated_itinerary = await enrich_itinerary_images(updated_itinerary)
+    updated_itinerary = await enrich_stay_contacts(updated_itinerary)
 
     saved = await update_trip(
         user,
