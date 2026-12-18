@@ -22,6 +22,7 @@ import {
   formatDateRange,
   recalculateItineraryCosts,
 } from '../lib/formatters';
+import { getHeroCoverFallback, getSafeHeroCover } from '../lib/mediaFallback';
 import { TripCommandCenter } from '../components/TripCommandCenter';
 import type { DayPlan, GeneratedItinerary } from '../types/trip';
 
@@ -157,8 +158,14 @@ export function TripResultsPage({ onOpenAuth }: TripResultsPageProps) {
       {/* Hero Banner */}
       <div className="relative overflow-hidden rounded-3xl shadow-lg">
         <img
-          src={response.cover_image_url}
+          src={getSafeHeroCover(response.cover_image_url, itinerary.destination)}
           alt={itinerary.destination}
+          onError={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            if (img.dataset.fallbackApplied) return;
+            img.dataset.fallbackApplied = '1';
+            img.src = getHeroCoverFallback(itinerary.destination);
+          }}
           className="h-64 w-full object-cover sm:h-80"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent" />

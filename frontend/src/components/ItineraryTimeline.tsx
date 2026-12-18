@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { ActivityCategory, ActivityItem, DayPlan, MealType } from '../types/trip';
 import { formatCurrency } from '../lib/formatters';
+import { getActivityFallbackPhoto, getSafeActivityPhoto } from '../lib/mediaFallback';
 
 interface ItineraryTimelineProps {
   days: DayPlan[];
@@ -282,18 +283,20 @@ export function ItineraryTimeline({
                       }`}
                     >
                       <div className="flex flex-col gap-3.5 sm:flex-row">
-                        {activity.image_url && (
-                          <div className="h-28 w-full shrink-0 overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800 sm:h-24 sm:w-28">
-                            <img
-                              src={activity.image_url}
-                              alt={activity.name}
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = 'none';
-                              }}
-                              className="h-full w-full object-cover"
-                            />
-                          </div>
-                        )}
+                        <div className="h-32 w-full shrink-0 overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800 sm:h-28 sm:w-32">
+                          <img
+                            src={getSafeActivityPhoto(activity, idx + day.day_number)}
+                            alt={activity.name}
+                            loading="lazy"
+                            onError={(e) => {
+                              const img = e.currentTarget as HTMLImageElement;
+                              if (img.dataset.fallbackApplied) return;
+                              img.dataset.fallbackApplied = '1';
+                              img.src = getActivityFallbackPhoto(activity, idx + day.day_number);
+                            }}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="space-y-1">
@@ -391,6 +394,12 @@ export function ItineraryTimeline({
                           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
                             {activity.description}
                           </p>
+
+                          {activity.why_special && (
+                            <p className="mt-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">
+                              ✨ View & Highlight: {activity.why_special}
+                            </p>
+                          )}
 
                           {(activity.best_visiting_hours || activity.less_crowded_alternative) && (
                             <div className="mt-2 rounded-xl bg-slate-100/80 px-3 py-2 text-[11px] text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">

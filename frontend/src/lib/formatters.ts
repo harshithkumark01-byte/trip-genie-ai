@@ -1,4 +1,9 @@
-import type { BudgetBreakdown, DayPlan, GeneratedItinerary } from '../types/trip';
+import type {
+  AccommodationSuggestion,
+  BudgetBreakdown,
+  DayPlan,
+  GeneratedItinerary,
+} from '../types/trip';
 
 export const CURRENCIES = [
   { code: 'USD', symbol: '$', label: 'USD — US Dollar' },
@@ -98,6 +103,53 @@ export function recalculateItineraryCosts(
     ...itinerary,
     days,
     budget_breakdown,
+  };
+}
+
+export function applySelectedStayToItinerary(
+  itinerary: GeneratedItinerary,
+  stay: AccommodationSuggestion,
+  nights: number,
+  travellers: number
+): GeneratedItinerary {
+  const stayCost =
+    stay.total_stay_cost && stay.total_stay_cost > 0
+      ? Number(stay.total_stay_cost)
+      : Number((stay.estimated_nightly_rate * Math.max(1, nights)).toFixed(2));
+
+  const prev = itinerary.budget_breakdown;
+  const total_estimated = Number(
+    (
+      stayCost +
+      (Number(prev.food) || 0) +
+      (Number(prev.transport) || 0) +
+      (Number(prev.activities) || 0) +
+      (Number(prev.shopping) || 0) +
+      (Number(prev.miscellaneous) || 0)
+    ).toFixed(2)
+  );
+  const budget_difference = Number(((Number(prev.user_budget) || 0) - total_estimated).toFixed(2));
+  const within_budget = total_estimated <= (Number(prev.user_budget) || 0);
+
+  return {
+    ...itinerary,
+    budget_breakdown: {
+      ...prev,
+      accommodation: Number(stayCost.toFixed(2)),
+      total_estimated,
+      per_person_estimated: Number((total_estimated / Math.max(1, travellers)).toFixed(2)),
+      within_budget,
+      budget_difference,
+      budget_status_message: within_budget
+        ? `With ${stay.stay_name || stay.neighborhood}, estimated total is ${formatCurrency(
+            total_estimated,
+            prev.currency
+          )} (${formatCurrency(budget_difference, prev.currency)} under budget).`
+        : `With ${stay.stay_name || stay.neighborhood}, estimated total is over budget by ${formatCurrency(
+            Math.abs(budget_difference),
+            prev.currency
+          )}.`,
+    },
   };
 }
 

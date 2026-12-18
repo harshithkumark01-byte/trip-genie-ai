@@ -276,6 +276,8 @@ async def refine_saved_trip(
     except AIProviderError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
+    updated_itinerary = await enrich_itinerary_images(updated_itinerary)
+
     saved = await update_trip(
         user,
         trip_id,

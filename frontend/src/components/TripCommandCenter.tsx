@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { formatCurrency } from '../lib/formatters';
+import { applySelectedStayToItinerary, formatCurrency } from '../lib/formatters';
 import { ItineraryTimeline } from './ItineraryTimeline';
 import { TripMap } from './TripMap';
 import { StaysShowcase } from './StaysShowcase';
@@ -29,7 +29,12 @@ import { NearbyRoadPanel } from './NearbyRoadPanel';
 import { IntelligencePanel } from './IntelligencePanel';
 import { TravelToolkitPanel } from './TravelToolkitPanel';
 import { SocialMemoriesPanel } from './SocialMemoriesPanel';
-import type { AgentChatMessage, DayPlan, GeneratedItinerary } from '../types/trip';
+import type {
+  AccommodationSuggestion,
+  AgentChatMessage,
+  DayPlan,
+  GeneratedItinerary,
+} from '../types/trip';
 
 interface TripCommandCenterProps {
   itinerary: GeneratedItinerary;
@@ -72,6 +77,21 @@ export function TripCommandCenter({
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [selectedStayName, setSelectedStayName] = useState<string | null>(null);
   const [hiddenGemsOnly, setHiddenGemsOnly] = useState(false);
+  const [chosenStayName, setChosenStayName] = useState<string | null>(null);
+
+  const handleSelectStay = (stay: AccommodationSuggestion) => {
+    const stayLabel = stay.stay_name || stay.example_stays?.[0] || `${stay.tier} Stay`;
+    setChosenStayName(stayLabel);
+    setSelectedStayName(stayLabel);
+    setSelectedActivityId(null);
+    const updated = applySelectedStayToItinerary(
+      itinerary,
+      stay,
+      Math.max(1, durationDays - 1),
+      travellers
+    );
+    onReplaceItinerary(updated);
+  };
 
   // Smart Departure Alert
   const [alertEnabled, setAlertEnabled] = useState(false);
@@ -260,6 +280,8 @@ export function TripCommandCenter({
                 destination={itinerary.destination}
                 currency={itinerary.currency}
                 nights={Math.max(1, durationDays - 1)}
+                selectedStayName={chosenStayName}
+                onSelectStay={handleSelectStay}
                 onPinStayOnMap={(name) => {
                   setSelectedActivityId(null);
                   setSelectedStayName(name);
@@ -307,6 +329,8 @@ export function TripCommandCenter({
             destination={itinerary.destination}
             currency={itinerary.currency}
             nights={Math.max(1, durationDays - 1)}
+            selectedStayName={chosenStayName}
+            onSelectStay={handleSelectStay}
             onPinStayOnMap={(name) => {
               setSelectedActivityId(null);
               setSelectedStayName(name);

@@ -41,6 +41,7 @@ from app.services.intelligence_service import (
     compute_carbon_footprint,
     compute_trip_health,
     fetch_weather_risk,
+    geocode_place,
 )
 
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -298,14 +299,23 @@ TRIP PARAMETERS:
 
 STRICT QUALITY & DATA REQUIREMENTS:
 1. Generate EXACTLY {req.duration_days} DayPlan objects, numbered 1 to {req.duration_days} with matching dates.
-2. Each day must have 5 to 6 well-paced activities in chronological order, including breakfast, morning attraction, lunch, afternoon attraction/hidden gem, optional cafe/shopping, and dinner.
+2. CORRECT LOGISTICAL PLAN & SCENIC VIEWS:
+   - Each day must have 5 to 6 chronologically ordered, non-overlapping stops clustered in the SAME geographic zone/area to avoid unrealistic backtracking.
+   - Include: breakfast (`category: "food"`, `meal_type: "breakfast"`), morning iconic landmark or scenic viewpoint, lunch (`meal_type: "lunch"`), afternoon **scenic view / nature / panorama / waterfall / beach / hidden gem** (`category: "hidden_gem"`, `is_hidden_gem: true`), optional sunset viewpoint / local cafe (`meal_type: "cafe"`), and dinner (`meal_type: "dinner"`).
+   - In `why_special`, clearly describe what makes the place special—especially **the views, atmosphere, photo spots, and signature local experiences**.
 3. CROWD INTELLIGENCE: On EVERY activity, fill `crowd_level` ("Low", "Moderate", or "High"), `best_visiting_hours`, `popular_times_note`, and `less_crowded_alternative`. Also write `crowd_intelligence_summary`.
-4. Geographic accuracy is CRITICAL: Every activity MUST be a real place with accurate WGS84 `latitude` and `longitude`. Group nearby neighborhoods per day.
+4. Geographic accuracy is CRITICAL: Every activity MUST be a real, existing place in or near {req.destination} with accurate WGS84 `latitude` and `longitude` (never 0,0).
 5. Budget Breakdown & AI Negotiator:
    - `budget_breakdown.user_budget` = {req.budget}.
    - Estimate realistic totals in **{req.currency}** for all {req.travellers} traveller(s).
    - Provide 2-4 `affordable_alternatives` AND 2-3 `negotiation_tips` (cheaper booking swaps, off-peak passes, local hacks).
-6. Include 4 to 6 diverse `accommodation_suggestions` covering BOTH Homes/Villas/Apartments AND Hotel Rooms/Boutique Stays across Budget, Mid-Range, and Luxury tiers. Leave `image_url` as "".
+6. PERFECT ROOMS, HOME STAYS & HOTELS (`accommodation_suggestions`):
+   - Provide EXACTLY 6 real-world-style, highly rated stays in {req.destination} spanning ALL of these types:
+     * 2 **Home Stays / Villas / Apartments / Cottages** (`stay_type`: `"Home / Villa"` or `"Apartment"`, e.g., scenic estate homestay, cozy apartment, or private family villa)
+     * 2 **Boutique & Scenic View Hotels / Resorts** (`stay_type`: `"Boutique Stay"` or `"Hotel Room"`, highlighting mountain/lake/city/sea views and rooms)
+     * 2 **Smart Budget Hotels / Guesthouses** (`stay_type`: `"Hotel Room"` or `"Hostel / Guesthouse"`)
+   - Cover Budget, Mid-Range, and Luxury tiers.
+   - For EVERY stay include: specific realistic `stay_name`, exact `neighborhood`, rich `description` (mention room type, bed setup, balcony/view, and comfort), 4-5 `amenities` (e.g., "Scenic View Balcony", "Complimentary Breakfast", "High-Speed Wi-Fi", "Free Parking"), realistic `estimated_nightly_rate` and `total_stay_cost` for {max(1, req.duration_days - 1)} night(s) in {req.currency}, `rating` (4.2-4.9), and accurate `latitude`/`longitude` inside {req.destination} (never 0,0). Leave `image_url` as "".
 7. FOOD, LANGUAGE & PACKING:
    - Populate 4-5 `local_dishes` famous in {req.destination} with `dietary_tag`, `where_to_try`, and `approx_cost` in {req.currency}.
    - Populate `destination_language` and 5-6 `essential_phrases` (useful local phrases with pronunciation).
@@ -363,11 +373,22 @@ def _normalize_itinerary(
             )
 
     nights = max(1, duration_days - 1)
-    for stay in itinerary.accommodation_suggestions:
+    base_lat = itinerary.destination_coordinates.latitude
+    base_lng = itinerary.destination_coordinates.longitude
+    for idx, stay in enumerate(itinerary.accommodation_suggestions):
         if not stay.stay_name and stay.example_stays:
             stay.stay_name = stay.example_stays[0]
         if stay.total_stay_cost <= 0 and stay.estimated_nightly_rate > 0:
             stay.total_stay_cost = round(stay.estimated_nightly_rate * nights, 2)
+        if (stay.latitude == 0 and stay.longitude == 0) and (base_lat != 0 or base_lng != 0):
+            stay.latitude = round(base_lat + ((idx % 3) - 1) * 0.012, 5)
+            stay.longitude = round(base_lng + ((idx // 3) - 0.5) * 0.012, 5)
+
+    for d_idx, day in enumerate(itinerary.days):
+        for a_idx, act in enumerate(day.activities):
+            if (act.latitude == 0 and act.longitude == 0) and (base_lat != 0 or base_lng != 0):
+                act.latitude = round(base_lat + (d_idx * 0.006) + ((a_idx % 3) - 1) * 0.008, 5)
+                act.longitude = round(base_lng + (a_idx * 0.005) - 0.008, 5)
 
     # Always compute deterministic health & carbon intelligence
     itinerary.trip_health = compute_trip_health(itinerary)
@@ -379,6 +400,14 @@ def _normalize_itinerary(
 
 
 async def _enrich_live_risk(itinerary: GeneratedItinerary) -> GeneratedItinerary:
+    if (
+        itinerary.destination_coordinates.latitude == 0
+        and itinerary.destination_coordinates.longitude == 0
+    ):
+        geo = await geocode_place(itinerary.destination)
+        if geo:
+            itinerary.destination_coordinates = geo
+
     try:
         weather = await fetch_weather_risk(
             itinerary.destination,
