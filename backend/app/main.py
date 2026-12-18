@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import config, intelligence, profile, trips
+from app.routers import config, intelligence, media, profile, trips
 
 settings = get_settings()
 
@@ -35,6 +35,7 @@ app.include_router(config.router)
 app.include_router(trips.router)
 app.include_router(profile.router)
 app.include_router(intelligence.router)
+app.include_router(media.router)
 
 
 @app.get("/")

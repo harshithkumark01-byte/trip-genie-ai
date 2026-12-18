@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { formatCurrency, formatDateRange } from '../lib/formatters';
+import { getSafeHeroCover } from '../lib/mediaFallback';
 import type { SavedTrip, TripStatus } from '../types/trip';
 
 interface MyTripsPageProps {
@@ -253,10 +254,7 @@ export function MyTripsPage({ onOpenAuth }: MyTripsPageProps) {
               >
                 <div className="relative h-48 overflow-hidden bg-slate-200 dark:bg-slate-800">
                   <img
-                    src={
-                      trip.cover_image_url ||
-                      'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1000&q=80'
-                    }
+                    src={getSafeHeroCover(trip.cover_image_url, trip.destination)}
                     alt={trip.destination}
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                   />

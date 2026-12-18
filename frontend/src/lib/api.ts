@@ -25,10 +25,9 @@ import type {
   WhatIfResponse,
 } from '../types/trip';
 
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000').replace(
-  /\/$/,
-  ''
-);
+export const API_BASE = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000'
+).replace(/\/$/, '');
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };

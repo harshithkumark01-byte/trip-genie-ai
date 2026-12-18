@@ -1,4 +1,5 @@
 import type { AccommodationSuggestion, ActivityItem } from '../types/trip';
+import { API_BASE } from './api';
 
 export const VERIFIED_HERO_FALLBACKS = [
   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1600&q=80',
@@ -43,10 +44,17 @@ const ATTRACTION_FALLBACKS = [
   'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=900&q=80',
 ];
 
-function isBlockedOrEmptyUrl(url?: string): boolean {
-  if (!url || !url.trim()) return true;
-  const lower = url.toLowerCase();
-  return lower.includes('wikimedia.org');
+export function resolveMediaUrl(url?: string): string | null {
+  if (!url || !url.trim()) return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/api/')) {
+    return `${API_BASE}${trimmed}`;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('upload.wikimedia.org') || lower.includes('thumb.wikimedia.org')) {
+    return `${API_BASE}/api/media/proxy?url=${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
 }
 
 export function getHeroCoverFallback(seed = ''): string {
@@ -57,7 +65,7 @@ export function getHeroCoverFallback(seed = ''): string {
 }
 
 export function getSafeHeroCover(url?: string, destination = ''): string {
-  return isBlockedOrEmptyUrl(url) ? getHeroCoverFallback(destination) : (url as string);
+  return resolveMediaUrl(url) || getHeroCoverFallback(destination);
 }
 
 export function getActivityFallbackPhoto(activity: ActivityItem, idx = 0): string {
@@ -81,9 +89,7 @@ export function getActivityFallbackPhoto(activity: ActivityItem, idx = 0): strin
 }
 
 export function getSafeActivityPhoto(activity: ActivityItem, idx = 0): string {
-  return isBlockedOrEmptyUrl(activity.image_url)
-    ? getActivityFallbackPhoto(activity, idx)
-    : (activity.image_url as string);
+  return resolveMediaUrl(activity.image_url) || getActivityFallbackPhoto(activity, idx);
 }
 
 export function isHomeStayType(stayType = ''): boolean {
@@ -105,7 +111,5 @@ export function getStayFallbackPhoto(stay: AccommodationSuggestion, idx = 0): st
 }
 
 export function getSafeStayPhoto(stay: AccommodationSuggestion, idx = 0): string {
-  return isBlockedOrEmptyUrl(stay.image_url)
-    ? getStayFallbackPhoto(stay, idx)
-    : (stay.image_url as string);
+  return resolveMediaUrl(stay.image_url) || getStayFallbackPhoto(stay, idx);
 }

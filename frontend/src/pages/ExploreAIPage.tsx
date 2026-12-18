@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { CURRENCIES, formatCurrency } from '../lib/formatters';
+import { getSafeHeroCover } from '../lib/mediaFallback';
 import { getStoredPersonality } from '../lib/travelStore';
 import type {
   CompareDestinationsResponse,
@@ -304,13 +305,11 @@ export function ExploreAIPage() {
                           : 'border-slate-200 dark:border-slate-800'
                       }`}
                     >
-                      {item.image_url && (
                         <img
-                          src={item.image_url}
+                          src={getSafeHeroCover(item.image_url, item.destination)}
                           alt={item.destination}
                           className="h-40 w-full object-cover"
                         />
-                      )}
                       <div className="flex flex-1 flex-col p-5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -478,9 +477,11 @@ export function ExploreAIPage() {
                     key={p.destination}
                     className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
                   >
-                    {p.image_url && (
-                      <img src={p.image_url} alt={p.destination} className="h-44 w-full object-cover" />
-                    )}
+                      <img
+                        src={getSafeHeroCover(p.image_url, p.destination)}
+                        alt={p.destination}
+                        className="h-44 w-full object-cover"
+                      />
                     <div className="p-5">
                       <div className="flex items-center justify-between">
                         <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -589,9 +590,11 @@ export function ExploreAIPage() {
                     key={m.destination}
                     className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
                   >
-                    {m.image_url && (
-                      <img src={m.image_url} alt={m.destination} className="h-40 w-full object-cover" />
-                    )}
+                      <img
+                        src={getSafeHeroCover(m.image_url, m.destination)}
+                        alt={m.destination}
+                        className="h-40 w-full object-cover"
+                      />
                     <div className="p-5">
                       <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                         {m.destination}

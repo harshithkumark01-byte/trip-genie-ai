@@ -1,4 +1,5 @@
 import asyncio
+import re
 import urllib.parse
 import httpx
 
@@ -13,7 +14,24 @@ BROWSER_HEADERS = {
     "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
 }
 
-API_HEADERS = {"User-Agent": "TripGenieAI/2.0 (https://tripgenie.local)"}
+API_HEADERS = {"User-Agent": "TripGenieAI/2.0 (https://tripgenie.local; travel-planner)"}
+
+NON_PHOTO_TERMS = (
+    "flag_of",
+    "coat_of_arms",
+    "locator",
+    "map_of",
+    "diagram",
+    "logo",
+    "signature",
+    "emblem",
+    "seal_of",
+    "escudo",
+    ".svg",
+    ".pdf",
+    ".tif",
+    ".ogg",
+)
 
 FALLBACK_TRAVEL_PHOTOS = [
     "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1600&q=80",
@@ -87,6 +105,24 @@ CATEGORY_FALLBACK_PHOTOS: dict[str, list[str]] = {
 }
 
 
+def _to_proxied_wikimedia_url(url: str) -> str:
+    """Wrap Wikimedia image URLs through the backend proxy so browsers never hit 400/403 hotlink blocks."""
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host in ("upload.wikimedia.org", "thumb.wikimedia.org") and parsed.scheme == "https":
+        return f"/api/media/proxy?url={urllib.parse.quote(url, safe='')}"
+    return url
+
+
+def _is_valid_photo_filename(url: str) -> bool:
+    lower = url.lower()
+    return bool(url.startswith("http")) and not any(bad in lower for bad in NON_PHOTO_TERMS)
+
+
+def _tokenize(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 3}
+
+
 def _pick_category_fallback(seed: str, category: str, slot_idx: int = 0) -> str:
     lower = seed.lower()
     effective_cat = category
@@ -102,10 +138,9 @@ def _pick_category_fallback(seed: str, category: str, slot_idx: int = 0) -> str:
 
 
 async def _is_browser_reachable_image(client: httpx.AsyncClient, url: str) -> bool:
-    """Verify URL loads with 200 OK and image content-type using standard browser headers."""
-    if not url or not url.startswith("http"):
+    """Verify non-Wikimedia URLs load cleanly in standard browsers."""
+    if not _is_valid_photo_filename(url):
         return False
-    # thumb.wikimedia.org blocks browser/hotlink requests with 400/403
     if "wikimedia.org" in url.lower():
         return False
     try:
@@ -139,6 +174,114 @@ async def _search_unsplash(client: httpx.AsyncClient, query: str) -> str | None:
     return None
 
 
+async def _search_wikipedia_exact(
+    client: httpx.AsyncClient, place_name: str, city_hint: str = ""
+) -> str | None:
+    """Find the most relevant Wikipedia article photo for the exact place and return a proxied URL."""
+    place_tokens = _tokenize(place_name)
+    queries = [place_name] if len(place_tokens) >= 2 else []
+    if city_hint:
+        queries.append(f"{place_name} {city_hint}")
+    if not queries:
+        queries.append(place_name)
+
+    best_score = -1
+    best_url: str | None = None
+
+    for q in queries:
+        try:
+            resp = await client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrsearch": q,
+                    "gsrlimit": 4,
+                    "prop": "pageimages",
+                    "piprop": "thumbnail",
+                    "pithumbsize": 900,
+                    "format": "json",
+                },
+                headers=API_HEADERS,
+                timeout=6.0,
+            )
+            if resp.status_code != 200:
+                continue
+            pages = sorted(
+                resp.json().get("query", {}).get("pages", {}).values(),
+                key=lambda x: x.get("index", 99),
+            )
+            for page in pages:
+                src = page.get("thumbnail", {}).get("source", "")
+                if not src or not _is_valid_photo_filename(src):
+                    continue
+                title = page.get("title", "")
+                title_tokens = _tokenize(title)
+                overlap = len(place_tokens & title_tokens)
+                # Require strong title match when searching without city context
+                if q == place_name and overlap == 0:
+                    continue
+                score = overlap * 10 - int(page.get("index", 10))
+                if score > best_score:
+                    best_score = score
+                    best_url = src
+            if best_url and best_score >= 10:
+                break
+        except Exception:
+            continue
+
+    if best_url:
+        return _to_proxied_wikimedia_url(best_url)
+    return None
+
+
+async def _search_wikimedia_commons(
+    client: httpx.AsyncClient, place_name: str, city_hint: str = ""
+) -> str | None:
+    """Search Wikimedia Commons File namespace for specific place/restaurant/stay photos."""
+    place_tokens = _tokenize(place_name)
+    for q in (f"{place_name} {city_hint}".strip(), place_name):
+        try:
+            resp = await client.get(
+                "https://commons.wikimedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrnamespace": 6,
+                    "gsrsearch": q,
+                    "gsrlimit": 4,
+                    "prop": "imageinfo",
+                    "iiprop": "url|mime",
+                    "iiurlwidth": 900,
+                    "format": "json",
+                },
+                headers=API_HEADERS,
+                timeout=6.0,
+            )
+            if resp.status_code != 200:
+                continue
+            pages = sorted(
+                resp.json().get("query", {}).get("pages", {}).values(),
+                key=lambda x: x.get("index", 99),
+            )
+            for page in pages:
+                infos = page.get("imageinfo", [])
+                if not infos:
+                    continue
+                mime = infos[0].get("mime", "")
+                thumb = infos[0].get("thumburl") or infos[0].get("url") or ""
+                if mime not in ("image/jpeg", "image/png", "image/webp"):
+                    continue
+                if not _is_valid_photo_filename(thumb):
+                    continue
+                file_tokens = _tokenize(page.get("title", "") + " " + thumb)
+                if place_tokens & file_tokens:
+                    return _to_proxied_wikimedia_url(thumb)
+        except Exception:
+            continue
+    return None
+
+
 async def _search_openverse(client: httpx.AsyncClient, query: str) -> str | None:
     """Search Openverse CC-licensed photos and return a verified reachable image URL."""
     try:
@@ -162,45 +305,14 @@ async def _search_openverse(client: httpx.AsyncClient, query: str) -> str | None
     return None
 
 
-async def _search_wikipedia_image(client: httpx.AsyncClient, query: str) -> str | None:
-    try:
-        resp = await client.get(
-            "https://en.wikipedia.org/w/api.php",
-            params={
-                "action": "query",
-                "generator": "search",
-                "gsrsearch": query,
-                "gsrlimit": 2,
-                "prop": "pageimages",
-                "piprop": "thumbnail",
-                "pithumbsize": 900,
-                "format": "json",
-            },
-            headers=API_HEADERS,
-        )
-        if resp.status_code == 200:
-            pages = resp.json().get("query", {}).get("pages", {})
-            for page in pages.values():
-                src = page.get("thumbnail", {}).get("source")
-                if src and not src.lower().endswith(".svg") and await _is_browser_reachable_image(client, src):
-                    return src
-    except Exception:
-        pass
-    return None
-
-
 async def fetch_destination_image(destination: str) -> str:
-    """Fetch a verified high-resolution destination photo that loads reliably in browsers."""
+    """Fetch a verified photo of the specific destination."""
     clean_dest = destination.split("→")[0].split(",")[0].strip()
 
-    async with httpx.AsyncClient(timeout=6.5, follow_redirects=True) as client:
-        unsplash = await _search_unsplash(client, f"{clean_dest} scenic landscape travel")
+    async with httpx.AsyncClient(timeout=7.0, follow_redirects=True) as client:
+        unsplash = await _search_unsplash(client, f"{clean_dest} landmark scenic")
         if unsplash:
             return unsplash
-
-        openverse = await _search_openverse(client, f"{clean_dest} landscape")
-        if openverse:
-            return openverse
 
         try:
             encoded = urllib.parse.quote(clean_dest.replace(" ", "_"))
@@ -211,32 +323,42 @@ async def fetch_destination_image(destination: str) -> str:
             if resp.status_code == 200:
                 data = resp.json()
                 candidate = data.get("originalimage", {}).get("source") or data.get("thumbnail", {}).get("source")
-                if (
-                    candidate
-                    and not candidate.lower().endswith(".svg")
-                    and await _is_browser_reachable_image(client, candidate)
-                ):
-                    return candidate
+                if candidate and _is_valid_photo_filename(candidate):
+                    return _to_proxied_wikimedia_url(candidate)
         except Exception:
             pass
+
+        wiki = await _search_wikipedia_exact(client, clean_dest)
+        if wiki:
+            return wiki
+
+        commons = await _search_wikimedia_commons(client, clean_dest)
+        if commons:
+            return commons
+
+        openverse = await _search_openverse(client, f"{clean_dest} landscape")
+        if openverse:
+            return openverse
 
     idx = sum(ord(ch) for ch in clean_dest) % len(FALLBACK_TRAVEL_PHOTOS)
     return FALLBACK_TRAVEL_PHOTOS[idx]
 
 
 async def enrich_itinerary_images(itinerary: GeneratedItinerary) -> GeneratedItinerary:
-    """Populate verified, browser-reachable photography URLs for places and stays concurrently."""
+    """Populate real place-specific photography URLs for activities and stays concurrently."""
     clean_dest = itinerary.destination.split("→")[0].split(",")[0].strip()
     sem = asyncio.Semaphore(5)
 
-    async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=6.5, follow_redirects=True) as client:
         async def resolve_place_photo(name: str, category: str, slot_idx: int) -> str:
             async with sem:
                 img = await _search_unsplash(client, f"{name} {clean_dest}")
+                if not img:
+                    img = await _search_wikipedia_exact(client, name, clean_dest)
+                if not img:
+                    img = await _search_wikimedia_commons(client, name, clean_dest)
                 if not img and category in ("attraction", "hidden_gem", "relaxation"):
                     img = await _search_openverse(client, f"{name} {clean_dest}")
-                if not img and category in ("attraction", "hidden_gem", "relaxation"):
-                    img = await _search_wikipedia_image(client, f"{name} {clean_dest}")
                 return img or _pick_category_fallback(f"{name}-{clean_dest}", category, slot_idx)
 
         async def resolve_stay_photo(stay_name: str, stay_type: str, neighborhood: str, slot_idx: int) -> str:
@@ -245,15 +367,19 @@ async def enrich_itinerary_images(itinerary: GeneratedItinerary) -> GeneratedIti
                     k in stay_type.lower() for k in ("home", "apartment", "villa", "airbnb", "loft", "cottage")
                 )
                 query = (
-                    f"{clean_dest} {neighborhood} villa homestay interior"
-                    if is_home
-                    else f"{stay_name} {clean_dest} hotel resort"
+                    f"{stay_name} {clean_dest}"
+                    if stay_name
+                    else f"{clean_dest} {neighborhood} {'homestay' if is_home else 'hotel'}"
                 )
                 img = await _search_unsplash(client, query)
+                if not img and stay_name:
+                    img = await _search_wikipedia_exact(client, stay_name, clean_dest)
+                if not img and stay_name:
+                    img = await _search_wikimedia_commons(client, stay_name, clean_dest)
                 if not img:
                     img = await _search_openverse(
                         client,
-                        f"{'cozy villa homestay room' if is_home else 'luxury hotel room resort'}",
+                        f"{clean_dest} {'villa homestay' if is_home else 'hotel resort'}",
                     )
                 return img or _pick_category_fallback(
                     f"{stay_name}-{neighborhood}", "home" if is_home else "hotel", slot_idx

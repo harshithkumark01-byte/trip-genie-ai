@@ -212,3 +212,17 @@ def test_all_gemini_response_schemas_valid():
         _WhatIfSchema,
     ]:
         t.t_schema(client_genai._api_client, schema)
+
+
+def test_media_proxy_rejects_non_wikimedia_hosts():
+    from app.services.media_service import _to_proxied_wikimedia_url
+
+    bad = client.get("/api/media/proxy?url=http://127.0.0.1:8000/secret")
+    assert bad.status_code == 400
+
+    bad2 = client.get("/api/media/proxy?url=https://evil.example.com/pic.jpg")
+    assert bad2.status_code == 400
+
+    proxied = _to_proxied_wikimedia_url("https://thumb.wikimedia.org/wikipedia/commons/a/a4/Mysore_Palace.jpg")
+    assert proxied.startswith("/api/media/proxy?url=")
+    assert "thumb.wikimedia.org" in proxied
